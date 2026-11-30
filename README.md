@@ -14,7 +14,7 @@ Montar um time Pokémon equilibrado obriga o jogador a pesquisar tipos, fraqueza
 
 O **PokeHelper** é um backend que ajuda a planejar times. O jogador cria uma conta, monta e salva times de até seis Pokémon (no formato da PokéAPI) e pede uma **análise defensiva**: como o time recebe cada tipo de ataque e que tipos equilibrariam a composição. Depois, pode pedir **sugestões de Pokémon** de um tipo que complementam o time.
 
-A API principal (Kotlin/Ktor) cuida de usuários, times e persistência. A análise e a recomendação ficam num **serviço Go** separado, chamado por **gRPC**. Um segundo serviço Go mantém um cache da PokéAPI, usado pela recomendação e pelas rotas `/pokemon` da API. A API continua funcionando quando esses serviços estão fora do ar: só as rotas que dependem deles respondem `503`.
+A API principal (Kotlin/Ktor) cuida de usuários, times e persistência. A análise e a recomendação ficam num **serviço Go** separado, chamado por **gRPC**. Um segundo serviço Go mantém um cache da PokéAPI, usado pela recomendação e pelas rotas `/pokemon` da API. A API continua funcionando quando esses serviços estão fora do ar: só as rotas que dependem deles falham, com `503` ou `504`.
 
 ## Arquitetura
 
@@ -24,7 +24,7 @@ flowchart LR
     subgraph compose[docker compose]
         api[API Kotlin/Ktor<br/>:8080]
         rec[recomendationService<br/>Go · gRPC :50051]
-        cat[pokemonApiService<br/>Go · HTTP :8081]
+        cat[pokemonApiService<br/>Go · HTTP :8081 · gRPC :50051]
         db[(PostgreSQL)]
     end
     pokeapi([PokéAPI])
@@ -40,9 +40,10 @@ flowchart LR
 | Pasta | Conteúdo |
 | --- | --- |
 | `api/` | Serviço principal em Kotlin/Ktor: domínio, casos de uso e adapters (HTTP, PostgreSQL, gRPC). |
-| `protos/` | Contratos Protocol Buffers compartilhados (`pokehelper.recommendation.v1`), com `buf.yaml` e `buf.gen.yaml`. |
+| `protos/` | Contratos Protocol Buffers compartilhados (`pokehelper.recommendation.v1` e `pokehelper.catalog.v1`), com `buf.yaml` e `buf.gen.yaml`. |
+| `rpc/` | Módulo Go compartilhado: stubs gerados pelo `buf generate`, ciclo de vida do servidor gRPC (health, reflection, `GracefulStop`) e utilitário `bufconn` para testes. |
 | `recomendationService/` | Serviço Go de análise defensiva e recomendação de Pokémon (gRPC). |
-| `pokemonApiService/` | Serviço Go de catálogo: cache da PokéAPI (HTTP). |
+| `pokemonApiService/` | Serviço Go de catálogo: cache da PokéAPI (HTTP e gRPC). |
 | `docs/` | Proposta do projeto. |
 
 Na API, `domain` e `usecases` não conhecem Ktor, banco, JSON nem gRPC. Essas dependências ficam nos `adapters`, e um teste de arquitetura (Konsist) garante a regra. O serviço de recomendação é acessado pela porta `TeamRecommender` (`adapters/grpc/GrpcTeamRecommender`) e o catálogo pela porta `PokemonCatalog` (`adapters/catalog/HttpPokemonCatalog`).
@@ -64,13 +65,7 @@ cd PokeHelper
 docker compose up --build
 ```
 
-Para subir também os serviços Go, use o profile `go`:
-
-```bash
-docker compose --profile go up --build
-```
-
-Ao final, `docker compose --profile go ps` mostra `poke_helper_db`, `poke_helper_catalog`, `poke_helper_recommendation` e `poke_helper` como `healthy`. A API espera os serviços Go ficarem saudáveis antes de subir. Sem o profile, sobem só o banco e a API. A API fica em <http://localhost:8080> e as migrações do Flyway são aplicadas na subida. Para encerrar, use `docker compose --profile go down`, ou acrescente `-v` para apagar também os dados.
+Ao final, `docker compose ps` mostra `poke_helper_db`, `poke_helper_catalog`, `poke_helper_recommendation` e `poke_helper` como `healthy`. A API espera os serviços Go ficarem saudáveis antes de subir. A API fica em <http://localhost:8080> e as migrações do Flyway são aplicadas na subida. Para encerrar, use `docker compose down`, ou acrescente `-v` para apagar também os dados.
 
 ### Variáveis de ambiente
 
@@ -91,7 +86,7 @@ Todas são opcionais localmente. Para mudar algum valor, crie um `.env` na raiz 
 
 ```bash
 cd api && ./gradlew test            # requer Docker para o Testcontainers
-cd protos && buf lint
+cd protos && buf lint               # buf generate regenera os stubs Go em rpc/gen
 cd recomendationService && go test ./...
 cd pokemonApiService && go test ./...
 ```
@@ -105,6 +100,8 @@ A suíte da API não precisa de nenhuma configuração: o Testcontainers sobe um
 | `adapters/GrpcTeamRecommenderTest` | Cliente gRPC contra um servidor gRPC em memória: prazo e tradução de `UNAVAILABLE` e `INVALID_ARGUMENT` |
 | `RecommendationFlowTest` | Fluxo HTTP → API → gRPC com o serviço no ar (200) e fora do ar (503, a API continua de pé) |
 | `ArchitectureTest` | Konsist: falha se `domain` ou `usecases` importarem Ktor, gRPC, Exposed, Flyway, JDBC, Jackson ou adapters |
+| `recomendationService` (`go test`) | Regra da análise defensiva e validação do time; servidor gRPC pela pilha real (`bufconn`): health, reflection, `INVALID_ARGUMENT`, `UNAVAILABLE` e prazo (`DEADLINE_EXCEEDED` com cancelamento propagado ao catálogo) |
+| `pokemonApiService` (`go test`) | Cache das respostas da PokéAPI; servidor gRPC: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAVAILABLE` e prazo |
 
 O [CI](.github/workflows/ci.yml) roda em todo push e PR. Ele executa:
 
@@ -127,15 +124,15 @@ curl -s -X POST localhost:8080/teams -H 'Content-Type: application/json' \
 
 # Análise defensiva (serviço Go no ar) -> 200
 curl -s localhost:8080/teams/1/analysis
-# {"teamId":1,"coverage":[{"attackingType":"rock","immune":0,"veryResistant":0,"resistant":0,"neutral":0,"weak":0,"veryWeak":1},...],
-#  "recommendedTypes":[{"type":"water","score":6},...]}
+# {"teamId":1,"coverage":[{"attackingType":"bug","immune":0,"veryResistant":1,"resistant":0,"neutral":0,"weak":0,"veryWeak":0},...],
+#  "recommendedTypes":[{"type":"dragon","score":4},{"type":"grass","score":4},...]}
 
 # Pokémon sugeridos de um tipo -> 200
 curl -s 'localhost:8080/teams/1/recommendations?type=water'
-# {"teamId":1,"type":"water","candidates":[{"id":9,"name":"blastoise","types":["water"],"baseStatTotal":530,
+# {"teamId":1,"type":"water","candidates":[{"id":260,"name":"swampert","types":["water","ground"],"baseStatTotal":535,
 #  "combinationRank":0,"spriteUrl":"https://..."},...]}
 
-# Serviço Go fora do ar -> 503 em poucos milissegundos
+# Serviço Go fora do ar -> 503 (conexão recusada) ou 504 (prazo de RECOMMENDATION_TIMEOUT_MS esgotado); a API continua de pé
 # {"type":"about:blank","title":"Service Unavailable","status":503,"detail":"The recommendation service is unavailable"}
 
 # Prontidão (verifica só o banco)

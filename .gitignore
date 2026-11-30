@@ -53,3 +53,7 @@ coverage/
 # Ktor / app runtime
 logs/
 *.pid
+
+# Go binaries
+pokemonApiService/pokemon-api-service
+recomendationService/recommendation-service

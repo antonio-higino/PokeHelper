@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [recomendationService, pokemonApiService]
+        service: [rpc, recomendationService, pokemonApiService]
     defaults:
       run:
         working-directory: ${{ matrix.service }}

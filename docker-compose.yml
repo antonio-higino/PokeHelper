@@ -17,14 +17,16 @@ services:
       retries: 10
 
   pokemon-api:
-    profiles: ["go"]
     build:
-      context: ./pokemonApiService
+      context: .
+      dockerfile: pokemonApiService/Dockerfile
     container_name: poke_helper_catalog
     environment:
       PORT: "8081"
+      GRPC_PORT: "50051"
     expose:
       - "8081"
+      - "50051"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8081/healthz"]
       interval: 5s
@@ -32,20 +34,22 @@ services:
       retries: 10
 
   recommendation:
-    profiles: ["go"]
     build:
-      context: ./recomendationService
+      context: .
+      dockerfile: recomendationService/Dockerfile
     container_name: poke_helper_recommendation
     environment:
-      PORT: "50051"
+      PORT: "8082"
+      GRPC_PORT: "50051"
       POKEMON_API_SERVICE_URL: http://pokemon-api:8081
     expose:
+      - "8082"
       - "50051"
     depends_on:
       pokemon-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/grpc_health_probe", "-addr=:50051"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/healthz"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -71,10 +75,8 @@ services:
         condition: service_healthy
       pokemon-api:
         condition: service_healthy
-        required: false
       recommendation:
         condition: service_healthy
-        required: false
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ready > /dev/null || exit 1"]
       interval: 10s
