@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package pokehelper.catalog.v1;
+
+import "google/protobuf/struct.proto";
+
+option java_multiple_files = true;
+option java_package = "com.pokehelper.grpc.catalog.v1";
+
+// Catálogo de Pokémon: documentos da PokéAPI, com cache.
+// Os documentos seguem o formato da PokéAPI e por isso trafegam como Struct.
+service CatalogService {
+  // Busca um Pokémon pelo nome ou ID.
+  // INVALID_ARGUMENT: identificador inválido. NOT_FOUND: não existe. UNAVAILABLE: PokéAPI fora.
+  rpc GetPokemon(GetPokemonRequest) returns (GetPokemonResponse);
+  // Busca a espécie de um Pokémon pelo nome ou ID.
+  // INVALID_ARGUMENT: identificador inválido. NOT_FOUND: não existe. UNAVAILABLE: PokéAPI fora.
+  rpc GetSpecies(GetSpeciesRequest) returns (GetSpeciesResponse);
+  // Busca um tipo pelo nome.
+  // INVALID_ARGUMENT: identificador inválido. NOT_FOUND: não existe. UNAVAILABLE: PokéAPI fora.
+  rpc GetType(GetTypeRequest) returns (GetTypeResponse);
+  // Lista os dezoito tipos com suas relações de dano.
+  // UNAVAILABLE: PokéAPI fora.
+  rpc ListTypes(ListTypesRequest) returns (ListTypesResponse);
+}
+
+// Entrada de GetPokemon.
+message GetPokemonRequest {
+  // Nome em minúsculas ou ID na PokéAPI.
+  string identifier = 1;
+}
+
+// Saída de GetPokemon.
+message GetPokemonResponse {
+  // Documento /pokemon da PokéAPI.
+  google.protobuf.Struct pokemon = 1;
+}
+
+// Entrada de GetSpecies.
+message GetSpeciesRequest {
+  // Nome em minúsculas ou ID na PokéAPI.
+  string identifier = 1;
+}
+
+// Saída de GetSpecies.
+message GetSpeciesResponse {
+  // Documento /pokemon-species da PokéAPI.
+  google.protobuf.Struct species = 1;
+}
+
+// Entrada de GetType.
+message GetTypeRequest {
+  // Nome do tipo em minúsculas.
+  string identifier = 1;
+}
+
+// Saída de GetType.
+message GetTypeResponse {
+  // Documento /type da PokéAPI.
+  google.protobuf.Struct type = 1;
+}
+
+// Entrada de ListTypes.
+message ListTypesRequest {}
+
+// Saída de ListTypes.
+message ListTypesResponse {
+  // Documentos /type da PokéAPI, um por tipo.
+  repeated google.protobuf.Struct types = 1;
+}

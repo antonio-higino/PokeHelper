@@ -1,0 +1,29 @@
+### Prontidão da API (verifica só o banco)
+GET http://localhost:8080/health/ready
+
+### Catálogo: 200 com os serviços Go no ar
+GET http://localhost:8080/pokemon/pikachu
+
+### Catálogo: 404 para Pokémon inexistente
+GET http://localhost:8080/pokemon/pokemon-que-nao-existe
+
+### Criar usuário
+POST http://localhost:8080/users
+Content-Type: application/json
+
+{"username":"ash","password":"pikachu"}
+
+### Criar time
+POST http://localhost:8080/teams
+Content-Type: application/json
+
+{"name":"Kanto","userId":1,"pokemons":[{"id":25,"name":"pikachu","types":[{"slot":1,"type":{"name":"electric"}}]}]}
+
+### Análise defensiva via gRPC: 200 com o serviço no ar, 503/504 fora do ar
+GET http://localhost:8080/teams/1/analysis
+
+### Candidatos de um tipo via gRPC
+GET http://localhost:8080/teams/1/recommendations?type=flying
+
+### Tipo desconhecido: 422
+GET http://localhost:8080/teams/1/recommendations?type=xyz
