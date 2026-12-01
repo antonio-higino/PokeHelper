@@ -157,4 +157,4 @@ A especificação é gerada das rotas e das descrições `describe` do Ktor. Ela
 
 ## Vídeo
 
-- Sprint 2: _a preencher_
+- Sprint 2: https://youtu.be/9niFyP1dsxI
